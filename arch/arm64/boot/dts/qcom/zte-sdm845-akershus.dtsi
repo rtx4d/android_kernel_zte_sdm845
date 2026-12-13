@@ -120,7 +120,11 @@
 	qcom,battery-thermal-coefficients = [c7 50 ff];
 	qcom,fg-jeita-thresholds = <0 10 45 55>;
 	qcom,fg-cutoff-voltage = <3400>;
-	qcom,fg-empty-voltage = <3200>;
+	qcom,fg-empty-voltage = <3000>;
+};
+
+&low_vbat {
+	temperature = <3000>;
 };
 /* charger module modifications: end */
 
