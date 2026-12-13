@@ -175,6 +175,14 @@ bool irisIsInAbypassMode(void)
 	return (iris_bp_mode != IRIS_NO_ABYPASS);
 }
 
+bool irisIsAbypassSwitchOngoing(void)
+{
+	struct iris_mode_state *mode_state = &iris_info.mode_state;
+
+	return (mode_state->sf_notify_mode == IRIS_MODE_PT2BYPASS ||
+		mode_state->sf_notify_mode == IRIS_MODE_BYPASS2PT);
+}
+
 bool irisIsInLowpowerAbypassMode(void)
 {
 	return (iris_info.abypss_ctrl.abypass_status == ANALOG_BYPASS_MODE);
@@ -1314,6 +1322,8 @@ static int iris_handover_panel_dcs_cmd(struct dsi_panel *panel,
 
 static u16 lastBrightness = 0x0;
 static u16 savedBrightness = 0x0;
+static u16 pendingBrightness = 0x0;
+static bool brightnessPending = false;
 static bool panel_hbm_on = false;
 
 #ifdef CONFIG_ZTE_LCD_DCSBL_CABC_GRADIENT
@@ -1352,6 +1362,18 @@ int iris_handover_dcs_panel_switch_dimming(struct dsi_panel *panel, u16 brightne
 int iris_handover_dcs_enable_panel_hbm(struct dsi_panel *panel, bool setHbm, enum dsi_cmd_set_state state);
 
 #define BACKLIGHT_ON_AFTER_XMS_FIRST_KICKOFF  (20)
+void iris_resume_panel_brightness(struct dsi_panel *panel)
+{
+	if (!brightnessPending || !pendingBrightness ||
+	    pendingBrightness == lastBrightness)
+		return;
+
+	pr_info("iris: resuming backlight brightness set: %d->%d\n",
+		lastBrightness, pendingBrightness);
+	iris_handover_dcs_set_display_brightness(panel, pendingBrightness,
+						 DSI_CMD_SET_STATE_LP);
+}
+
 int iris_handover_dcs_set_display_brightness(struct dsi_panel *panel, u16 brightness, enum dsi_cmd_set_state state)
 {
 	int ret = -1;
@@ -1383,6 +1405,16 @@ int iris_handover_dcs_set_display_brightness(struct dsi_panel *panel, u16 bright
 		pr_info("%s: backlight change too early, ignored!", __func__);
 		return ret;
 	}
+
+	if (irisIsAbypassSwitchOngoing()) {
+		/* applied once the analog bypass switch is done */
+		pendingBrightness = brightness;
+		brightnessPending = true;
+		pr_info("%s: backlight change during abypass switching, ignored!\n",
+			__func__);
+		return ret;
+	}
+	brightnessPending = false;
 
 	if (!record_first_backlight) {
 		u32 timeus1 = 0;

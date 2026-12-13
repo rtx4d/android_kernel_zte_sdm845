@@ -1078,6 +1078,7 @@ void iris_mode_switch_cmd(struct dsi_panel *panel)
 			if (true == iris_pt_to_abypass_switch(iris_panel)) {
 				mode_state->current_mode = IRIS_BYPASS_MODE;
 				mode_state->sf_notify_mode = IRIS_MODE_BYPASS;
+				iris_resume_panel_brightness(iris_panel);
 			}
 			break;
 		case IRIS_MODE_BYPASS2PT:
@@ -1086,6 +1087,7 @@ void iris_mode_switch_cmd(struct dsi_panel *panel)
 			if (true == iris_abypass_to_pt_switch(iris_panel)) {
 				mode_state->current_mode = IRIS_PT_MODE;
 				mode_state->sf_notify_mode = IRIS_MODE_PT;
+				iris_resume_panel_brightness(iris_panel);
 			}
 			break;
 #endif

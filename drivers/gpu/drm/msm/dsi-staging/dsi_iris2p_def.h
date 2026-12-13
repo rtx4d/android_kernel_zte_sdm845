@@ -685,6 +685,8 @@ extern void trigger_download_ccf_fw(void);
 extern void iris_cmlut_table_load(struct dsi_panel *panel);
 extern void iris_prepare_for_hdr_switch(struct dsi_panel *panel, int hdr_en);
 extern bool irisIsInAbypassMode(void);
+extern bool irisIsAbypassSwitchOngoing(void);
+extern void iris_resume_panel_brightness(struct dsi_panel *panel);
 extern bool irisIsInAbyassHbmEn(void);
 extern void irisSetAbyassMode(int mode);
 extern void irisSetTracePrintOpt(int opt);
