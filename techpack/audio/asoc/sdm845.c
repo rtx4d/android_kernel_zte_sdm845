@@ -183,6 +183,7 @@ struct msm_asoc_mach_data {
 	struct device_node *hph_en0_gpio_p; /* used by pinctrl API */
 	struct snd_info_entry *codec_root;
 	struct msm_pinctrl_info pinctrl_info;
+	int rcv_sw_gpio; /* used by gpio driver API */
 };
 
 struct msm_asoc_wcd93xx_codec {
@@ -519,6 +520,7 @@ static const char *const mi2s_ch_text[] = {"One", "Two", "Three", "Four",
 					   "Eight"};
 static const char *const hifi_text[] = {"Off", "On"};
 static const char *const qos_text[] = {"Disable", "Enable"};
+static const char *const rcv_sw_text[] = {"Off", "On"};
 
 static SOC_ENUM_SINGLE_EXT_DECL(slim_0_rx_chs, slim_rx_ch_text);
 static SOC_ENUM_SINGLE_EXT_DECL(slim_2_rx_chs, slim_rx_ch_text);
@@ -586,10 +588,12 @@ static SOC_ENUM_SINGLE_EXT_DECL(aux_pcm_rx_format, bit_format_text);
 static SOC_ENUM_SINGLE_EXT_DECL(aux_pcm_tx_format, bit_format_text);
 static SOC_ENUM_SINGLE_EXT_DECL(hifi_function, hifi_text);
 static SOC_ENUM_SINGLE_EXT_DECL(qos_vote, qos_text);
+static SOC_ENUM_SINGLE_EXT_DECL(rcv_sw, rcv_sw_text);
 
 static struct platform_device *spdev;
 static int msm_hifi_control;
 static int qos_vote_status;
+static int rcv_sw_control;
 
 static bool is_initial_boot;
 static bool codec_reg_done;
@@ -2954,6 +2958,40 @@ static int msm_qos_ctl_put(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static int rcv_sw_control_get(struct snd_kcontrol *kcontrol,
+			      struct snd_ctl_elem_value *ucontrol)
+{
+	pr_debug("%s: rcv_sw_control = %d\n", __func__, rcv_sw_control);
+	ucontrol->value.enumerated.item[0] = rcv_sw_control;
+
+	return 0;
+}
+
+static int rcv_sw_control_put(struct snd_kcontrol *kcontrol,
+			      struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_codec *codec = snd_soc_kcontrol_codec(kcontrol);
+	struct snd_soc_card *card = codec->component.card;
+	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
+	int value = ucontrol->value.enumerated.item[0];
+	int ret;
+
+	pr_info("%s(): status=%d\n", __func__, value);
+
+	if (!gpio_is_valid(pdata->rcv_sw_gpio))
+		return -EINVAL;
+
+	ret = gpio_direction_output(pdata->rcv_sw_gpio, value ? 1 : 0);
+	if (ret < 0) {
+		pr_err("%s(): rcv_sw_gpio direction failed %d\n",
+			__func__, ret);
+		return ret;
+	}
+	rcv_sw_control = value;
+
+	return 0;
+}
+
 static const struct snd_kcontrol_new msm_snd_controls[] = {
 	SOC_ENUM_EXT("SLIM_0_RX Channels", slim_0_rx_chs,
 			msm_slim_rx_ch_get, msm_slim_rx_ch_put),
@@ -3200,6 +3238,8 @@ static const struct snd_kcontrol_new msm_snd_controls[] = {
 			msm_hifi_put),
 	SOC_ENUM_EXT("MultiMedia5_RX QOS Vote", qos_vote, msm_qos_ctl_get,
 			msm_qos_ctl_put),
+	SOC_ENUM_EXT("Receiver Switch", rcv_sw, rcv_sw_control_get,
+			rcv_sw_control_put),
 	SOC_SINGLE_MULTI_EXT("TDM Slot Map", SND_SOC_NOPM, 0, 255, 0, 4,
 	NULL, tdm_slot_map_put),
 };
@@ -7252,6 +7292,21 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (ret)
 		goto err;
 #endif
+
+	pdata->rcv_sw_gpio = of_get_named_gpio(pdev->dev.of_node,
+					       "qcom,rcv-sw-gpio", 0);
+	if (gpio_is_valid(pdata->rcv_sw_gpio)) {
+		ret = devm_gpio_request(&pdev->dev, pdata->rcv_sw_gpio,
+					"rcv_sw_gpio");
+		if (ret)
+			dev_err(&pdev->dev,
+				"%s: rcv_sw_gpio request failed, ret:%d\n",
+				__func__, ret);
+		gpio_direction_output(pdata->rcv_sw_gpio, 0);
+	} else {
+		dev_dbg(&pdev->dev, "property %s not detected in node %s\n",
+			"qcom,rcv-sw-gpio", pdev->dev.of_node->full_name);
+	}
 
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {
