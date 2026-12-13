@@ -1494,6 +1494,9 @@ static int wcd_mbhc_usb_c_analog_setup_gpios(struct wcd_mbhc *mbhc,
 		else
 			mbhc->usbc_force_pr_mode = true;
 
+		if (mbhc->mbhc_cfg->hph_gnd_sw_update)
+			mbhc->mbhc_cfg->hph_gnd_sw_update(mbhc->codec);
+
 		if (config->usbc_en1_gpio_p)
 			rc = msm_cdc_pinctrl_select_active_state(
 				config->usbc_en1_gpio_p);

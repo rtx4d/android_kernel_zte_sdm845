@@ -184,6 +184,8 @@ struct msm_asoc_mach_data {
 	struct snd_info_entry *codec_root;
 	struct msm_pinctrl_info pinctrl_info;
 	int rcv_sw_gpio; /* used by gpio driver API */
+	int hph_gnd_sw_in1_gpio; /* used by gpio driver API */
+	int hph_gnd_sw_in2_gpio; /* used by gpio driver API */
 };
 
 struct msm_asoc_wcd93xx_codec {
@@ -3786,6 +3788,70 @@ done:
 	return rc;
 }
 
+static int msm_hph_gnd_sw_ctl(struct snd_soc_card *card, bool in1)
+{
+	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
+	int ret;
+
+	if (!gpio_is_valid(pdata->hph_gnd_sw_in1_gpio) ||
+	    !gpio_is_valid(pdata->hph_gnd_sw_in2_gpio)) {
+		pr_err("%s: hph_gnd_sw_in1_gpio %d or hph_gnd_sw_in2_gpio %d is invalid\n",
+			__func__, pdata->hph_gnd_sw_in1_gpio,
+			pdata->hph_gnd_sw_in2_gpio);
+		return -EINVAL;
+	}
+
+	/* Open both paths before selecting the new one */
+	gpio_direction_output(pdata->hph_gnd_sw_in1_gpio, 0);
+	gpio_direction_output(pdata->hph_gnd_sw_in2_gpio, 0);
+
+	pr_debug("%s(): in1(%d), in2(%d)\n", __func__, in1, !in1);
+
+	ret = gpio_direction_output(pdata->hph_gnd_sw_in1_gpio, in1);
+	if (ret < 0) {
+		pr_err("%s(): hph_gnd_sw_in1_gpio direction failed %d\n",
+			__func__, ret);
+		return ret;
+	}
+
+	ret = gpio_direction_output(pdata->hph_gnd_sw_in2_gpio, !in1);
+	if (ret < 0) {
+		pr_err("%s(): hph_gnd_sw_in2_gpio direction failed %d\n",
+			__func__, ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static int msm_hph_gnd_sw_update(struct snd_soc_codec *codec)
+{
+	struct snd_soc_card *card = codec->component.card;
+	struct msm_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
+	int en2_value, in1_value;
+
+	if (!gpio_is_valid(pdata->usbc_en2_gpio)) {
+		pr_err("%s: usbc_en2_gpio %d is invalid\n", __func__,
+			pdata->usbc_en2_gpio);
+		return -EINVAL;
+	}
+
+	if (!gpio_is_valid(pdata->hph_gnd_sw_in1_gpio) ||
+	    !gpio_is_valid(pdata->hph_gnd_sw_in2_gpio))
+		return -EINVAL;
+
+	en2_value = gpio_get_value_cansleep(pdata->usbc_en2_gpio);
+	in1_value = gpio_get_value_cansleep(pdata->hph_gnd_sw_in1_gpio);
+	pr_debug("%s(): usbc_en2_gpio value(%d), hph_gnd_sw_in1_gpio value(%d)\n",
+		 __func__, en2_value, in1_value);
+
+	/* The ground switch must follow the inverse of the EN2 state */
+	if (en2_value == in1_value)
+		return msm_hph_gnd_sw_ctl(card, !en2_value);
+
+	return 0;
+}
+
 static bool msm_usbc_swap_gnd_mic(struct snd_soc_codec *codec, bool active)
 {
 	int value = 0;
@@ -3858,11 +3924,13 @@ static bool msm_usbc_swap_gnd_mic(struct snd_soc_codec *codec, bool active)
 		}
 		pr_debug("%s: swap select switch %d to %d\n", __func__,
 			value, !value);
+		msm_hph_gnd_sw_ctl(card, value);
 		ret = true;
 	} else {
 		/* if not active, release usbc_en2_gpio_p pin */
 		pinctrl_select_state(pdata->usbc_en2_gpio_p,
 					en2_pinctrl_sleep);
+		msm_hph_gnd_sw_ctl(card, true);
 	}
 
 err_lookup_state:
@@ -7218,6 +7286,7 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	char *mclk_freq_prop_name;
 	const struct of_device_id *match;
 	int ret;
+	int en2_value;
 	const char *usb_c_dt = "qcom,msm-mbhc-usbc-audio-supported";
 
 	if (!pdev->dev.of_node) {
@@ -7308,6 +7377,42 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 			"qcom,rcv-sw-gpio", pdev->dev.of_node->full_name);
 	}
 
+	/*
+	 * The headset ground switch has to match the USB-C EN2 state,
+	 * which may have been left set by the bootloader.
+	 */
+	en2_value = 0;
+	pdata->usbc_en2_gpio = of_get_named_gpio(pdev->dev.of_node,
+				"qcom,usbc-analog-en2-gpio", 0);
+	if (gpio_is_valid(pdata->usbc_en2_gpio))
+		en2_value = gpio_get_value_cansleep(pdata->usbc_en2_gpio);
+
+	pdata->hph_gnd_sw_in1_gpio = of_get_named_gpio(pdev->dev.of_node,
+				"qcom,hph-gnd-sw-in1-gpio", 0);
+	if (gpio_is_valid(pdata->hph_gnd_sw_in1_gpio)) {
+		ret = devm_gpio_request(&pdev->dev,
+					pdata->hph_gnd_sw_in1_gpio,
+					"hph_gnd_sw_in1_gpio");
+		if (ret)
+			dev_err(&pdev->dev,
+				"%s: hph_gnd_sw_in1_gpio request failed, ret:%d\n",
+				__func__, ret);
+		gpio_direction_output(pdata->hph_gnd_sw_in1_gpio, !en2_value);
+	}
+
+	pdata->hph_gnd_sw_in2_gpio = of_get_named_gpio(pdev->dev.of_node,
+				"qcom,hph-gnd-sw-in2-gpio", 0);
+	if (gpio_is_valid(pdata->hph_gnd_sw_in2_gpio)) {
+		ret = devm_gpio_request(&pdev->dev,
+					pdata->hph_gnd_sw_in2_gpio,
+					"hph_gnd_sw_in2_gpio");
+		if (ret)
+			dev_err(&pdev->dev,
+				"%s: hph_gnd_sw_in2_gpio request failed, ret:%d\n",
+				__func__, ret);
+		gpio_direction_output(pdata->hph_gnd_sw_in2_gpio, en2_value);
+	}
+
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {
 		if (codec_reg_done)
@@ -7386,6 +7491,8 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 
 	if (of_find_property(pdev->dev.of_node, usb_c_dt, NULL))
 		wcd_mbhc_cfg.swap_gnd_mic = msm_swap_gnd_mic;
+
+	wcd_mbhc_cfg.hph_gnd_sw_update = msm_hph_gnd_sw_update;
 
 	ret = msm_prepare_us_euro(card);
 	if (ret)
