@@ -121,6 +121,9 @@
 	qcom,fg-jeita-thresholds = <0 10 45 55>;
 	qcom,fg-cutoff-voltage = <3400>;
 	qcom,fg-empty-voltage = <3000>;
+	qcom,cl-max-increment = <20>;
+	qcom,cl-max-decrement = <10>;
+	qcom,linearize-soc;
 };
 
 &low_vbat {
