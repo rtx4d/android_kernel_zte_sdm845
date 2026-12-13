@@ -61,6 +61,14 @@
 	qcom,parallel-mode = <3>;
 };
 
+&qupv3_se3_i2c {
+	nq@28 {
+		clock-names = "ref_clk";
+		clocks = <&clock_rpmh RPMH_LN_BB_CLK3>;
+		qcom,clk-src = "BBCLK3";
+	};
+};
+
 &qupv3_se10_i2c {
 	idtp922x: IDT,idtp922x@61 {
 		compatible = "IDT,idt_wireless_power";
