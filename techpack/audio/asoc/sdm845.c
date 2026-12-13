@@ -7489,8 +7489,10 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		wcd_mbhc_cfg.swap_gnd_mic = msm_swap_gnd_mic;
 	}
 
-	if (of_find_property(pdev->dev.of_node, usb_c_dt, NULL))
+	if (of_find_property(pdev->dev.of_node, usb_c_dt, NULL)) {
 		wcd_mbhc_cfg.swap_gnd_mic = msm_swap_gnd_mic;
+		wcd_mbhc_cfg.moisture_en = false;
+	}
 
 	wcd_mbhc_cfg.hph_gnd_sw_update = msm_hph_gnd_sw_update;
 
